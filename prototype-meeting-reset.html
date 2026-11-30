@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meeting Reset — Logic Prototype</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --ok: #16a34a;
+      --ok-soft: #f0fdf4;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    .container { max-width: 960px; margin: 0 auto; display: grid; gap: 20px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    h2 { margin: 0 0 12px; font-size: 16px; }
+    p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .badge-accent { background: var(--accent-soft); color: var(--accent); }
+    .badge-ok { background: var(--ok-soft); color: var(--ok); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-danger { background: var(--danger-soft); color: var(--danger); }
+    .badge-muted { background: #f1f5f9; color: var(--muted); }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .metric {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .metric-label { font-size: 12px; color: var(--muted); }
+    .metric-value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+    .callout {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+    .callout.error { background: var(--danger-soft); border-color: #fecaca; color: var(--danger); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.primary:hover { opacity: 0.92; color: #fff; }
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; }
+    .tab.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+    .step-list { display: grid; gap: 8px; }
+    .step-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .step-item.done { background: var(--ok-soft); border-color: #bbf7d0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <span class="badge badge-accent">Throwaway Logic Prototype</span>
+      <h1>Meeting Reset — State &amp; Workflow Demo</h1>
+      <p>
+        <strong>Question being tested:</strong> Does the Meeting Reset state machine
+        (Dry-Run &rarr; Soft-Pause &rarr; Restore Request &rarr; Lead Approval &rarr; Auto-Expiry)
+        handle real-world team edge cases cleanly, including exclusions, shorter defaults, and illegal transitions?
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>Current State</h2>
+      <div id="callout" class="callout">Ready. Start by scanning the team's Google Calendar.</div>
+      <div class="metrics" id="metrics"></div>
+      <table>
+        <thead>
+          <tr>
+            <th>Meeting</th>
+            <th>Original</th>
+            <th>Current</th>
+            <th>Status</th>
+            <th>Expires</th>
+          </tr>
+        </thead>
+        <tbody id="meetings-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Free-Play Actions</h2>
+      <p>Click any action in any order to test how the state machine responds.</p>
+      <div class="actions" id="free-play"></div>
+    </div>
+
+    <div class="card">
+      <h2>Guided Walkthroughs</h2>
+      <div class="tabs" id="tabs"></div>
+      <div id="walkthrough-body"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       PORTABLE LOGIC MODULE (Pure JS — zero DOM / document references)
+       ===================================================================== -->
+  <script>
+    const MeetingResetEngine = (() => {
+      const SAMPLE_MEETINGS = [
+        { id: "m1", title: "Weekly All-Hands", minutesPerWeek: 60, attendees: 18, status: "active", excluded: false, restoredMinutes: null, expiresAtDay: null, justification: null },
+        { id: "m2", title: "Product Sync", minutesPerWeek: 45, attendees: 7, status: "active", excluded: false, restoredMinutes: null, expiresAtDay: null, justification: null },
+        { id: "m3", title: "1:1s (Manager/IC)", minutesPerWeek: 30, attendees: 2, status: "active", excluded: false, restoredMinutes: null, expiresAtDay: null, justification: null },
+        { id: "m4", title: "Status Update", minutesPerWeek: 30, attendees: 9, status: "active", excluded: false, restoredMinutes: null, expiresAtDay: null, justification: null },
+      ];
+
+      function createInitialState() {
+        return {
+          phase: "idle", // idle | preview | paused | completed
+          day: 0,
+          pauseEndsAtDay: null,
+          meetings: [],
+          lastEvent: "Initialized.",
+          lastError: null,
+        };
+      }
+
+      function clone(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function fail(state, message) {
+        const next = clone(state);
+        next.lastError = message;
+        return next;
+      }
+
+      function ok(state, message) {
+        const next = clone(state);
+        next.lastEvent = message;
+        next.lastError = null;
+        return next;
+      }
+
+      function reduce(state, action) {
+        switch (action.type) {
+          case "RESET_DEMO":
+            return createInitialState();
+
+          case "SCAN_CALENDAR": {
+            if (state.phase !== "idle") {
+              return fail(state, "Calendar already scanned. Reset demo to scan again.");
+            }
+            const next = clone(state);
+            next.phase = "preview";
+            next.meetings = clone(SAMPLE_MEETINGS);
+            return ok(next, "Scanned Google Calendar: found 4 recurring internal meetings.");
+          }
+
+          case "TOGGLE_EXCLUDE": {
+            if (state.phase !== "preview") {
+              return fail(state, "Exclusions can only be edited during the Dry-Run Preview phase.");
+            }
+            const next = clone(state);
+            const m = next.meetings.find((x) => x.id === action.meetingId);
+            if (!m) return fail(state, "Meeting not found.");
+            m.excluded = !m.excluded;
+            m.status = m.excluded ? "excluded" : "active";
+            return ok(next, `${m.title} marked as ${m.excluded ? "excluded (protected)" : "included in reset"}.`);
+          }
+
+          case "EXECUTE_SOFT_PAUSE": {
+            if (state.phase !== "preview") {
+              return fail(state, "Must be in Dry-Run Preview before executing Soft-Pause.");
+            }
+            const next = clone(state);
+            next.phase = "paused";
+            next.pauseEndsAtDay = next.day + 14;
+            next.meetings.forEach((m) => {
+              if (!m.excluded) m.status = "paused";
+            });
+            return ok(next, "Soft-Pause executed for 14 days. Paused meetings now require justification to restore.");
+          }
+
+          case "SUBMIT_RESTORE_REQUEST": {
+            if (state.phase !== "paused" && state.phase !== "completed") {
+              return fail(state, "Restore requests are only allowed after Soft-Pause has started.");
+            }
+            const next = clone(state);
+            const m = next.meetings.find((x) => x.id === action.meetingId);
+            if (!m) return fail(state, "Meeting not found.");
+            if (m.status !== "paused" && m.status !== "expired" && m.status !== "purged") {
+              return fail(state, `Cannot request restore for "${m.title}" because its status is "${m.status}".`);
+            }
+            m.status = "pending_restore";
+            m.justification = {
+              goal: action.goal || "Decision-making sync",
+              whyNotAsync: action.whyNotAsync || "Needs real-time debate",
+              requestedMinutes: action.requestedMinutes || 20,
+            };
+            return ok(next, `Restore requested for "${m.title}" (${m.justification.requestedMinutes}m/wk). Waiting for Lead approval.`);
+          }
+
+          case "APPROVE_RESTORE": {
+            const next = clone(state);
+            const m = next.meetings.find((x) => x.id === action.meetingId);
+            if (!m) return fail(state, "Meeting not found.");
+            if (m.status !== "pending_restore") {
+              return fail(state, `Cannot approve "${m.title}" because no restore request is pending.`);
+            }
+            m.status = "restored";
+            m.restoredMinutes = m.justification.requestedMinutes;
+            m.expiresAtDay = next.day + 90;
+            return ok(next, `Approved "${m.title}" at ${m.restoredMinutes}m/wk (auto-expires on Day ${m.expiresAtDay}).`);
+          }
+
+          case "REJECT_RESTORE": {
+            const next = clone(state);
+            const m = next.meetings.find((x) => x.id === action.meetingId);
+            if (!m) return fail(state, "Meeting not found.");
+            if (m.status !== "pending_restore") {
+              return fail(state, `Cannot reject "${m.title}" because no restore request is pending.`);
+            }
+            m.status = "paused";
+            m.justification = null;
+            return ok(next, `Rejected restore for "${m.title}". It remains paused.`);
+          }
+
+          case "ADVANCE_DAYS": {
+            const next = clone(state);
+            next.day += action.days;
+            let expiredCount = 0;
+            next.meetings.forEach((m) => {
+              if (m.status === "restored" && m.expiresAtDay !== null && next.day >= m.expiresAtDay) {
+                m.status = "expired";
+                expiredCount++;
+              }
+            });
+            if (next.phase === "paused" && next.pauseEndsAtDay !== null && next.day >= next.pauseEndsAtDay) {
+              next.phase = "completed";
+              next.meetings.forEach((m) => {
+                if (m.status === "paused") m.status = "purged";
+              });
+            }
+            return ok(
+              next,
+              `Advanced ${action.days} days (now Day ${next.day}).` +
+                (expiredCount ? ` ${expiredCount} restored meeting(s) expired.` : "")
+            );
+          }
+
+          default:
+            return fail(state, `Unknown action: ${action.type}`);
+        }
+      }
+
+      function computeHoursSavedPerWeek(state) {
+        return state.meetings.reduce((sum, m) => {
+          if (m.status === "paused" || m.status === "purged" || m.status === "expired" || m.status === "pending_restore") {
+            return sum + m.minutesPerWeek / 60;
+          }
+          if (m.status === "restored" && m.restoredMinutes !== null) {
+            return sum + Math.max(0, m.minutesPerWeek - m.restoredMinutes) / 60;
+          }
+          return sum;
+        }, 0);
+      }
+
+      return { createInitialState, reduce, computeHoursSavedPerWeek };
+    })();
+  </script>
+
+  <!-- =====================================================================
+       THIN UI SHELL (Throwaway)
+       ===================================================================== -->
+  <script>
+    let state = MeetingResetEngine.createInitialState();
+    let activeTab = 0;
+    let completedSteps = {};
+
+    const FREE_PLAY_ACTIONS = [
+      { label: "1. Scan Google Calendar", action: { type: "SCAN_CALENDAR" }, primary: true },
+      { label: "Exclude/Include 1:1s", action: { type: "TOGGLE_EXCLUDE", meetingId: "m3" } },
+      { label: "2. Execute Soft-Pause (14d)", action: { type: "EXECUTE_SOFT_PAUSE" }, primary: true },
+      { label: "Request Restore: Product Sync (20m)", action: { type: "SUBMIT_RESTORE_REQUEST", meetingId: "m2", requestedMinutes: 20 } },
+      { label: "Approve: Product Sync", action: { type: "APPROVE_RESTORE", meetingId: "m2" } },
+      { label: "Reject: Product Sync", action: { type: "REJECT_RESTORE", meetingId: "m2" } },
+      { label: "Advance +14 Days (End Pause)", action: { type: "ADVANCE_DAYS", days: 14 } },
+      { label: "Advance +90 Days (Trigger Expiry)", action: { type: "ADVANCE_DAYS", days: 90 } },
+      { label: "Reset Demo", action: { type: "RESET_DEMO" } },
+    ];
+
+    const WALKTHROUGHS = [
+      {
+        title: "Happy Path (n8n Reset)",
+        description: "Scan calendar, protect 1:1s, pause everything else, and restore only Product Sync at a shorter 20-minute duration.",
+        steps: [
+          { label: "Scan Google Calendar", action: { type: "SCAN_CALENDAR" } },
+          { label: "Protect 1:1s (Exclude)", action: { type: "TOGGLE_EXCLUDE", meetingId: "m3" } },
+          { label: "Execute 14-day Soft-Pause", action: { type: "EXECUTE_SOFT_PAUSE" } },
+          { label: "Request Restore for Product Sync (20m)", action: { type: "SUBMIT_RESTORE_REQUEST", meetingId: "m2", requestedMinutes: 20 } },
+          { label: "Lead Approves Product Sync", action: { type: "APPROVE_RESTORE", meetingId: "m2" } },
+        ],
+      },
+      {
+        title: "90-Day Auto-Expiry",
+        description: "A restored meeting automatically expires after 90 days so zombie meetings don't creep back.",
+        steps: [
+          { label: "Scan Google Calendar", action: { type: "SCAN_CALENDAR" } },
+          { label: "Execute Soft-Pause", action: { type: "EXECUTE_SOFT_PAUSE" } },
+          { label: "Request Restore for Product Sync (20m)", action: { type: "SUBMIT_RESTORE_REQUEST", meetingId: "m2", requestedMinutes: 20 } },
+          { label: "Approve Product Sync", action: { type: "APPROVE_RESTORE", meetingId: "m2" } },
+          { label: "Advance +90 Days", action: { type: "ADVANCE_DAYS", days: 90 } },
+        ],
+      },
+      {
+        title: "Illegal Transitions",
+        description: "Verify the state machine blocks invalid actions (e.g., pausing before scanning, or approving without a request).",
+        steps: [
+          { label: "Try Soft-Pause before Scan (Should Fail)", action: { type: "EXECUTE_SOFT_PAUSE" } },
+          { label: "Scan Google Calendar", action: { type: "SCAN_CALENDAR" } },
+          { label: "Try Approve before Request (Should Fail)", action: { type: "APPROVE_RESTORE", meetingId: "m2" } },
+        ],
+      },
+    ];
+
+    function statusBadge(status) {
+      const map = {
+        active: "badge-muted",
+        excluded: "badge-accent",
+        paused: "badge-warn",
+        pending_restore: "badge-accent",
+        restored: "badge-ok",
+        expired: "badge-danger",
+        purged: "badge-danger",
+      };
+      return `<span class="badge ${map[status] || "badge-muted"}">${status.replace("_", " ")}</span>`;
+    }
+
+    function dispatch(action) {
+      state = MeetingResetEngine.reduce(state, action);
+      render();
+    }
+
+    function render() {
+      const callout = document.getElementById("callout");
+      if (state.lastError) {
+        callout.className = "callout error";
+        callout.textContent = "Blocked: " + state.lastError;
+      } else {
+        callout.className = "callout";
+        callout.textContent = state.lastEvent;
+      }
+
+      const hoursSaved = MeetingResetEngine.computeHoursSavedPerWeek(state).toFixed(2);
+      document.getElementById("metrics").innerHTML = `
+        <div class="metric"><div class="metric-label">Reset Phase</div><div class="metric-value">${state.phase}</div></div>
+        <div class="metric"><div class="metric-label">Current Day</div><div class="metric-value">Day ${state.day}</div></div>
+        <div class="metric"><div class="metric-label">Hours Saved / Wk</div><div class="metric-value">${hoursSaved}h</div></div>
+        <div class="metric"><div class="metric-label">Meetings Tracked</div><div class="metric-value">${state.meetings.length}</div></div>
+      `;
+
+      const tbody = document.getElementById("meetings-body");
+      tbody.innerHTML = state.meetings.length
+        ? state.meetings
+            .map(
+              (m) => `
+          <tr>
+            <td><strong>${m.title}</strong></td>
+            <td>${m.minutesPerWeek}m</td>
+            <td>${m.restoredMinutes !== null ? m.restoredMinutes + "m" : m.status === "paused" || m.status === "purged" || m.status === "expired" ? "0m" : m.minutesPerWeek + "m"}</td>
+            <td>${statusBadge(m.status)}</td>
+            <td>${m.expiresAtDay !== null ? "Day " + m.expiresAtDay : "—"}</td>
+          </tr>`
+            )
+            .join("")
+        : `<tr><td colspan="5" style="color: var(--muted);">No meetings scanned yet.</td></tr>`;
+
+      document.getElementById("free-play").innerHTML = FREE_PLAY_ACTIONS.map(
+        (item, idx) => `<button class="${item.primary ? "primary" : ""}" onclick="dispatch(FREE_PLAY_ACTIONS[${idx}].action)">${item.label}</button>`
+      ).join("");
+
+      document.getElementById("tabs").innerHTML = WALKTHROUGHS.map(
+        (w, i) => `<button class="tab ${i === activeTab ? "active" : ""}" onclick="selectTab(${i})">${w.title}</button>`
+      ).join("");
+
+      const wt = WALKTHROUGHS[activeTab];
+      document.getElementById("walkthrough-body").innerHTML = `
+        <p>${wt.description}</p>
+        <div class="step-list">
+          ${wt.steps
+            .map(
+              (s, i) => `
+            <div class="step-item ${completedSteps[activeTab + ":" + i] ? "done" : ""}">
+              <span><strong>Step ${i + 1}:</strong> ${s.label}</span>
+              <button onclick="runStep(${activeTab}, ${i})">Run Step</button>
+            </div>`
+            )
+            .join("")}
+        </div>
+      `;
+    }
+
+    function selectTab(i) {
+      activeTab = i;
+      completedSteps = {};
+      state = MeetingResetEngine.createInitialState();
+      render();
+    }
+
+    function runStep(tabIdx, stepIdx) {
+      completedSteps[tabIdx + ":" + stepIdx] = true;
+      dispatch(WALKTHROUGHS[tabIdx].steps[stepIdx].action);
+    }
+
+    render();
+  </script>
+</body>
+</html>
