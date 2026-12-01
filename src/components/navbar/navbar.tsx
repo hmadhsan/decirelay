@@ -17,8 +17,10 @@ export default function Navbar({ session }: NavbarProps) {
   const navLinks = isAuthenticated
     ? [
         { label: "Dashboard", href: "/dashboard" },
+        { label: "Async Updates", href: "/dashboard" },
+        { label: "Decisions", href: "/decisions" },
+        { label: "Meeting Intelligence", href: "/meeting-insights" },
         { label: "Blockers", href: "/blockers" },
-        { label: "Actions", href: "/actions" },
       ]
     : [
         { label: "How it works", href: "#how-it-works" },
@@ -31,18 +33,18 @@ export default function Navbar({ session }: NavbarProps) {
   };
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-6xl mx-auto px-6 py-4">
+    <nav className="fixed top-0 left-0 right-0 z-[50] bg-white/80 backdrop-blur-md border-b border-light">
+      <div className="max-w-[1386px] mx-auto px-6 py-4">
         <div className="flex items-center justify-between">
           <Link
             href="/"
             className="flex items-center gap-2"
             onClick={() => setMobileMenuOpen(false)}
           >
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm">
+            <div className="w-8 h-8 rounded-[3px] bg-dark flex items-center justify-center text-white font-bold text-xs font-feature-lig">
               D
             </div>
-            <span className="font-semibold text-slate-900 tracking-tight">DeciRelay</span>
+            <span className="font-semibold text-ink tracking-tight text-[20px] leading-[1.2] tracking-[-0.2px]">DeciRelay</span>
           </Link>
 
           <div className="hidden md:flex items-center gap-8">
@@ -50,7 +52,7 @@ export default function Navbar({ session }: NavbarProps) {
               <Link
                 key={link.label}
                 href={link.href}
-                className="text-sm text-slate-600 hover:text-slate-900 transition-colors"
+                className="text-sm text-ink-63 hover:text-ink transition-colors font-feature-lig"
                 onClick={() => setMobileMenuOpen(false)}
               >
                 {link.label}
@@ -58,10 +60,10 @@ export default function Navbar({ session }: NavbarProps) {
             ))}
             {isAuthenticated && session ? (
               <div className="flex items-center gap-3">
-                <span className="text-xs text-slate-500 capitalize">{session.role}</span>
+                <span className="text-[10px] text-ink-52 capitalize font-feature-lig">{session.role}</span>
                 <button
                   onClick={handleLogout}
-                  className="text-sm text-slate-600 hover:text-slate-900 transition-colors"
+                  className="text-sm text-ink-63 hover:text-ink transition-colors font-feature-lig"
                 >
                   Sign out
                 </button>
@@ -70,15 +72,14 @@ export default function Navbar({ session }: NavbarProps) {
               <div className="flex items-center gap-3">
                 <Link
                   href="/login"
-                  className="text-sm text-slate-600 hover:text-slate-900 transition-colors"
+                  className="text-sm text-ink-63 hover:text-ink transition-colors font-feature-lig"
                   onClick={() => setMobileMenuOpen(false)}
                 >
                   Sign in
                 </Link>
                 <Link
                   href="/register"
-                  className="text-sm font-medium text-white bg-blue-600 px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
-                  onClick={() => setMobileMenuOpen(false)}
+                  className="text-sm font-medium text-white bg-dark px-4 py-2 rounded-[5px] hover:bg-dark-brown transition-colors font-feature-lig whitespace-nowrap"
                 >
                   Get started
                 </Link>
@@ -87,7 +88,7 @@ export default function Navbar({ session }: NavbarProps) {
           </div>
 
           <button
-            className="md:hidden p-2 text-slate-600 hover:text-slate-900"
+            className="md:hidden p-2 text-ink-63 hover:text-ink"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label="Toggle menu"
           >
@@ -119,13 +120,13 @@ export default function Navbar({ session }: NavbarProps) {
       </div>
 
       {mobileMenuOpen && (
-        <div className="md:hidden bg-white border-b border-slate-200">
+        <div className="md:hidden bg-white border-b border-light">
           <div className="px-6 py-4 space-y-3">
             {navLinks.map((link) => (
               <Link
                 key={link.label}
                 href={link.href}
-                className="block text-sm text-slate-600 hover:text-slate-900 py-2"
+                className="block text-sm text-ink-63 hover:text-ink py-2 font-feature-lig"
                 onClick={() => setMobileMenuOpen(false)}
               >
                 {link.label}
@@ -133,31 +134,30 @@ export default function Navbar({ session }: NavbarProps) {
             ))}
             {isAuthenticated && session ? (
               <>
-                <div className="pt-4 border-t border-slate-100">
-                  <span className="block text-xs text-slate-500 mb-2 capitalize">
+                <div className="pt-4 border-t border-light">
+                  <span className="block text-[10px] text-ink-52 mb-2 capitalize font-feature-lig">
                     {session.role}
                   </span>
                   <button
                     onClick={handleLogout}
-                    className="block w-full text-left text-sm text-slate-600 hover:text-slate-900 py-2 transition-colors"
+                    className="block w-full text-left text-sm text-ink-63 hover:text-ink py-2 transition-colors font-feature-lig"
                   >
                     Sign out
                   </button>
                 </div>
               </>
             ) : (
-              <div className="pt-4 border-t border-slate-100 space-y-2">
+              <div className="pt-4 border-t border-light space-y-2">
                 <Link
                   href="/login"
-                  className="block text-sm text-slate-600 hover:text-slate-900 py-2"
+                  className="block text-sm text-ink-63 hover:text-ink py-2 font-feature-lig"
                   onClick={() => setMobileMenuOpen(false)}
                 >
                   Sign in
                 </Link>
                 <Link
                   href="/register"
-                  className="block w-full text-center text-sm font-medium text-white bg-blue-600 py-2.5 rounded-lg hover:bg-blue-700 transition-colors"
-                  onClick={() => setMobileMenuOpen(false)}
+                  className="block w-full text-center text-sm font-medium text-white bg-dark py-2.5 rounded-[5px] hover:bg-dark-brown transition-colors font-feature-lig whitespace-nowrap"
                 >
                   Get started
                 </Link>

@@ -1,63 +1,55 @@
-# Meeting Reset — Product & Technical Spec
-
-> **Note:** No issue tracker is configured in this repository yet (`.agents/` only). This spec is written to `SPEC.md` and can be published to your issue tracker once configured.
+# DeciRelay — Product & Technical Specification
 
 ## Problem Statement
 
-Teams accumulate recurring internal meetings over time until engineers and builders no longer have uninterrupted blocks of deep work. Existing calendar tools make it easy to schedule recurring meetings forever, but painful to audit, pause, or re-justify them. Leaders want a safe, structured way to run an "n8n-style" meeting reset: clear the calendar, see which meetings actually need to come back, and ensure the survivors are shorter and time-boxed.
+Growing teams spend so much time in meetings that they lack uninterrupted time for deep work. Recurring status meetings, standups, and syncs often produce no decisions or actions. DeciRelay replaces these meetings with AI-managed asynchronous workflows, resolves blockers through structured human decision-making, and gives teams visibility into which meetings are actually useful.
 
 ## Solution
 
-A **Meeting Reset & Re-justification** tool for **team leads, founders, and VPs** using **Google Calendar**:
+DeciRelay is an AI-powered asynchronous coordination platform with three core capabilities:
 
-1. **Dry-Run Preview**: Connects to Google Calendar, scans recurring internal meetings, calculates hours (and estimated cost) reclaimed, and lets the lead exclude critical meetings (e.g., 1:1s, customer calls).
-2. **Soft-Pause (2–4 Weeks)**: Pauses the remaining recurring meetings and notifies attendees with a link to request restoration.
-3. **Structured Restore + Lead Approval**: To bring a meeting back, a requester submits a short justification (goal, why it cannot be async, minimal required attendees, and a shorter default duration). The team lead approves or rejects.
-4. **Auto-Expiry**: Restored meetings automatically expire (e.g., after 90 days) so zombie meetings do not creep back.
+### A. Async Communication
+Replace routine meetings with structured async progress updates. Team members submit updates in their own time; AI identifies missing information and asks follow-up questions; AI generates summaries for review without a call.
+
+### B. Blocker and Decision Resolution
+1. Someone reports a blocker.
+2. AI investigates and gathers context.
+3. AI asks follow-up questions to surface missing information.
+4. AI identifies the decision-maker and prepares a decision request (context, options, recommendation).
+5. The decision-maker receives the request and approves, rejects, or requests more information.
+6. Approved decisions spawn actions with owners and deadlines, tracked until resolution.
+
+**AI never approves or rejects decisions independently.**
+
+### C. Meeting Intelligence
+Identify recurring meetings that could become async workflows. Score meetings by async-replaceability. Recommend meetings to shorten, replace, or keep (requires lead approval). Track time saved from replaced meetings.
 
 ## User Stories
 
-1. As a team lead, I want to connect my team's Google Calendar workspace, so that the tool can discover all recurring internal meetings.
-2. As a team lead, I want to see a dry-run preview of all recurring meetings with total hours/week and estimated cost, so that I understand the impact before touching anyone's calendar.
-3. As a team lead, I want to exclude specific meetings (such as 1:1s or external customer calls) from the reset, so that critical relationships are not disrupted.
-4. As a team lead, I want to execute a soft-pause for a configurable window (e.g., 14 or 28 days), so that meetings are paused rather than permanently deleted on day one.
-5. As a meeting attendee, I want to receive a clear notification when a recurring meeting is paused with a link to request restoration, so that I know why it disappeared and how to bring it back if needed.
-6. As a meeting organizer or attendee, I want to submit a structured restore request (goal, why not async, required attendees, shorter duration), so that only genuinely necessary meetings return.
-7. As a team lead, I want to review pending restore requests in one queue and approve or reject them, so that I can enforce the new meeting bar.
-8. As a team lead, I want approved restored meetings to default to a shorter duration (e.g., 15 or 20 minutes) and an auto-expiry date (e.g., 90 days), so that surviving meetings stay lean.
-9. As a team lead, I want unrestored meetings to be permanently purged when the soft-pause window ends, so that the reset actually sticks.
-10. As a team lead, I want a dashboard showing hours saved per week, surviving meetings, and upcoming expirations, so that I can track the long-term impact of the reset.
+1. As a team lead, I want to create async update requests for my team, so that status meetings can be replaced with written updates.
+2. As a team member, I want to submit my async update in my own time, so I don't need to attend a status meeting.
+3. As a team lead, I want AI to review async submissions and ask follow-up questions, so that missing information is surfaced before decisions are made.
+4. As a team member, I want to report a blocker, so that the right people can help unblock me.
+5. As a decision-maker, I want to receive a structured decision request with context and options, so that I can approve or reject with full information.
+6. As a team lead, I want to see which meetings could be replaced with async workflows, so that I can reclaim my team's time.
+7. As a team lead, I want to track time saved from replaced meetings, so that I can measure the impact of DeciRelay.
 
 ## Implementation Decisions
 
-- **Core State Machine (from `prototype-meeting-reset.html`)**:
-  The reset lifecycle is modeled as a pure state machine with explicit phases (`idle` → `preview` → `paused` → `completed`) and per-meeting statuses (`active`, `excluded`, `paused`, `pending_restore`, `restored`, `expired`, `purged`).
-  ```js
-  // Key transitions validated in prototype-meeting-reset.html:
-  // SCAN_CALENDAR: idle -> preview
-  // TOGGLE_EXCLUDE: preview only (active <-> excluded)
-  // EXECUTE_SOFT_PAUSE: preview -> paused (non-excluded -> paused, sets pauseEndsAtDay)
-  // SUBMIT_RESTORE_REQUEST: paused|completed -> pending_restore
-  // APPROVE_RESTORE: pending_restore -> restored (sets shorter duration + expiresAtDay)
-  // REJECT_RESTORE: pending_restore -> paused
-  // ADVANCE_DAYS: expires restored meetings at expiresAtDay; purges paused meetings at pauseEndsAtDay
-  ```
-- **Calendar Integration**: Google Calendar API (OAuth 2.0) for the MVP, scoped to reading recurring events, updating/pausing instances, and restoring approved events.
-- **Persistence**: Store reset campaigns, meeting statuses, restore justifications, and approval audit logs in a relational database; treat Google Calendar as the external system of record for event state.
-
-## Testing Decisions
-
-- **Test external behavior, not implementation details**: Test the state machine transitions (e.g., illegal transitions like approving without a pending request, or excluding after pause) and calendar sync side effects through a single high-level service seam.
-- **Modules to test**:
-  - `MeetingResetEngine` (pure state transitions, hours-saved calculation, expiry/purge rules)
-  - `CalendarSyncService` (mocked Google Calendar API responses for scan, pause, restore, purge)
+- **Modular Monolith**: Single deployable unit; pure domain logic separated from UI and external adapters.
+- **Database**: SQLite via Drizzle ORM; every tenant-scoped table includes `workspace_id`.
+- **Auth**: JWT session cookie (`dr_session`); middleware enforces auth on all non-public routes; workspace isolation enforced on every query.
+- **AI Isolation**: AI module (`ai/`) is isolated from core business logic; all AI outputs flagged `isAiGenerated`; AI never mutates decision state directly.
+- **Integrations**: Slack first, then Linear, Notion, Google Calendar. Real connection status shown; no fake integration states.
+- **Persistence**: All workflows (async updates, decision requests, meeting insights) persisted in database.
 
 ## Out of Scope
 
-- Microsoft Outlook / Office 365 integration (post-MVP)
-- Individual-only personal calendar mode
-- Automated AI rewriting of meeting agendas or Slack bot reminders
+- AI independently approving or rejecting business decisions.
+- Automatically cancelling meetings without human approval.
+- Microsoft Outlook / Office 365 integration (post-MVP).
+- Notion write operations (read-only context retrieval).
 
 ## Further Notes
 
-- Prototype artifact: `prototype-meeting-reset.html` (open directly in any browser to test the state machine).
+Positioning: "Give teams their working time back." — "Replace unnecessary meetings with AI-managed asynchronous workflows. Keep decisions moving, resolve blockers and give your team more time to focus."

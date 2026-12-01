@@ -1,80 +1,128 @@
 import { requireServerSession } from "@/lib/server-session";
 import { db, ensureDb } from "@/db";
-import { campaigns, meetings, restoreRequests, blockers, actions, auditLogs, users } from "@/db/schema";
-import { eq, and, desc, or } from "drizzle-orm";
+import {
+  asyncUpdates,
+  decisionRequests,
+  meetingInsights,
+  blockers,
+  integrations,
+  users,
+} from "@/db/schema";
+import { eq, and, or, desc, sql } from "drizzle-orm";
 import DashboardClient from "./dashboard-client";
-import type { Meeting, RestoreRequest } from "@/db/schema";
 
-interface Blocker {
+export interface AsyncUpdateSummary {
   id: string;
   title: string;
   description: string;
-  priority: string;
+  type: string;
   status: string;
-  ownerId: string;
-  createdBy: string;
-  resolvedAt: Date | null;
+  responseCount: number;
+  expiresAt: Date | null;
+  createdAt: Date;
+  creatorName?: string | null;
+}
+
+export interface DecisionSummary {
+  id: string;
+  title: string;
+  status: string;
+  decisionMakerId: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
-interface Action {
+export interface BlockerSummary {
   id: string;
   title: string;
-  description: string;
+  priority: string;
   status: string;
-  ownerId: string;
-  deadline: Date | null;
-  completedAt: Date | null;
-  verifiedAt: Date | null;
-  createdAt: Date;
+  updatedAt: Date;
 }
 
-interface ActivityLog {
+export interface MeetingInsightSummary {
   id: string;
-  actorId: string | null;
-  entityType: string;
-  entityId: string;
-  action: string;
-  metadata: string | null;
-  createdAt: Date;
-  actorName?: string | null;
+  title: string;
+  minutesPerWeek: number;
+  attendeeCount: number;
+  asyncScore: number;
+  recommendation: string;
+  status: string;
+  timeSavedMinutes: number;
+  isAiGenerated: number;
+}
+
+export interface IntegrationSummary {
+  id: string;
+  provider: string;
+  status: string;
+  connectedAt: Date | null;
 }
 
 export default async function DashboardPage() {
   const session = await requireServerSession();
   await ensureDb();
 
-  const activeCampaigns = await db
-    .select()
-    .from(campaigns)
-    .where(eq(campaigns.workspaceId, session.workspaceId));
-
-  const activeCampaign = activeCampaigns.find((c) => c.phase !== "completed") ?? null;
-
-  let allMeetings: Meeting[] = [];
-  let pendingRequests: RestoreRequest[] = [];
-
-  if (activeCampaign) {
-    allMeetings = await db
-      .select()
-      .from(meetings)
-      .where(eq(meetings.campaignId, activeCampaign.id));
-
-    pendingRequests = await db
-      .select()
-      .from(restoreRequests)
-      .where(
-        and(
-          eq(restoreRequests.workspaceId, session.workspaceId),
-          eq(restoreRequests.status, "pending")
+  const timeSavedResult = await db
+    .select({ total: sql<number>`COALESCE(SUM(${meetingInsights.timeSavedMinutes}), 0)` })
+    .from(meetingInsights)
+    .where(
+      and(
+        eq(meetingInsights.workspaceId, session.workspaceId),
+        or(
+          eq(meetingInsights.status, "replaced"),
+          eq(meetingInsights.status, "approved_for_experiment")
         )
-      );
-  }
+      )
+    );
+  const timeSavedMinutes = Number(timeSavedResult[0]?.total ?? 0);
 
-  // Active blockers (open or in_progress)
-  const activeBlockers = await db
-    .select()
+  const asyncUpdatesList = await db
+    .select({
+      id: asyncUpdates.id,
+      title: asyncUpdates.title,
+      description: asyncUpdates.description,
+      type: asyncUpdates.type,
+      status: asyncUpdates.status,
+      responseCount: asyncUpdates.responseCount,
+      expiresAt: asyncUpdates.expiresAt,
+      createdAt: asyncUpdates.createdAt,
+      creatorName: users.name,
+    })
+    .from(asyncUpdates)
+    .leftJoin(users, eq(asyncUpdates.createdBy, users.id))
+    .where(eq(asyncUpdates.workspaceId, session.workspaceId))
+    .orderBy(desc(asyncUpdates.createdAt))
+    .limit(5);
+
+  const pendingDecisions = await db
+    .select({
+      id: decisionRequests.id,
+      title: decisionRequests.title,
+      status: decisionRequests.status,
+      decisionMakerId: decisionRequests.decisionMakerId,
+      createdAt: decisionRequests.createdAt,
+      updatedAt: decisionRequests.updatedAt,
+    })
+    .from(decisionRequests)
+    .where(
+      and(
+        eq(decisionRequests.workspaceId, session.workspaceId),
+        eq(decisionRequests.decisionMakerId, session.sub),
+        eq(decisionRequests.status, "pending")
+      )
+    )
+    .orderBy(desc(decisionRequests.createdAt))
+    .limit(5);
+
+  const unresolvedBlockers = await db
+    .select({
+      id: blockers.id,
+      title: blockers.title,
+      priority: blockers.priority,
+      status: blockers.status,
+      updatedAt: blockers.updatedAt,
+    })
     .from(blockers)
     .where(
       and(
@@ -85,64 +133,59 @@ export default async function DashboardPage() {
     .orderBy(desc(blockers.updatedAt))
     .limit(5);
 
-  // Recently resolved blockers
-  const resolvedBlockers = await db
-    .select()
-    .from(blockers)
-    .where(
-      and(
-        eq(blockers.workspaceId, session.workspaceId),
-        or(eq(blockers.status, "resolved"), eq(blockers.status, "closed"))
-      )
-    )
-    .orderBy(desc(blockers.resolvedAt))
-    .limit(5);
-
-  // Actions requiring attention (not verified, assigned to current user, overdue or in_progress)
-  const actionsRequiringAttention = await db
-    .select()
-    .from(actions)
-    .where(
-      and(
-        eq(actions.workspaceId, session.workspaceId),
-        eq(actions.ownerId, session.sub),
-        or(
-          eq(actions.status, "todo"),
-          eq(actions.status, "in_progress")
-        )
-      )
-    )
-    .orderBy(actions.deadline)
-    .limit(5);
-
-  // Recent activity history (audit logs)
-  const recentActivity = await db
+  const meetingInsightsList = await db
     .select({
-      id: auditLogs.id,
-      actorId: auditLogs.actorId,
-      entityType: auditLogs.entityType,
-      entityId: auditLogs.entityId,
-      action: auditLogs.action,
-      metadata: auditLogs.metadata,
-      createdAt: auditLogs.createdAt,
-      actorName: users.name,
+      id: meetingInsights.id,
+      title: meetingInsights.title,
+      minutesPerWeek: meetingInsights.minutesPerWeek,
+      attendeeCount: meetingInsights.attendeeCount,
+      asyncScore: meetingInsights.asyncScore,
+      recommendation: meetingInsights.recommendation,
+      status: meetingInsights.status,
+      timeSavedMinutes: meetingInsights.timeSavedMinutes,
+      isAiGenerated: meetingInsights.isAiGenerated,
     })
-    .from(auditLogs)
-    .leftJoin(users, eq(auditLogs.actorId, users.id))
-    .where(eq(auditLogs.workspaceId, session.workspaceId))
-    .orderBy(desc(auditLogs.createdAt))
-    .limit(10);
+    .from(meetingInsights)
+    .where(eq(meetingInsights.workspaceId, session.workspaceId))
+    .orderBy(desc(meetingInsights.createdAt))
+    .limit(6);
+
+  const integrationList = await db
+    .select({
+      id: integrations.id,
+      provider: integrations.provider,
+      status: integrations.status,
+      connectedAt: integrations.connectedAt,
+    })
+    .from(integrations)
+    .where(eq(integrations.workspaceId, session.workspaceId))
+    .orderBy(integrations.provider);
+
+  const openUpdatesCount = asyncUpdatesList.filter(
+    (u) => u.status === "open" || u.status === "collecting"
+  ).length;
+
+  const pendingDecisionCount = pendingDecisions.length;
+  const unresolvedBlockerCount = unresolvedBlockers.length;
+  const replaceCandidates = meetingInsightsList.filter(
+    (m) => m.recommendation === "replace" && m.status === "identified"
+  ).length;
 
   return (
     <DashboardClient
       session={{ workspaceId: session.workspaceId, role: session.role, sub: session.sub }}
-      campaign={activeCampaign}
-      meetings={allMeetings}
-      pendingRequests={pendingRequests}
-      activeBlockers={activeBlockers as Blocker[]}
-      resolvedBlockers={resolvedBlockers as Blocker[]}
-      actionsRequiringAttention={actionsRequiringAttention as Action[]}
-      recentActivity={recentActivity as ActivityLog[]}
+      timeSavedMinutes={timeSavedMinutes}
+      asyncUpdates={asyncUpdatesList as AsyncUpdateSummary[]}
+      pendingDecisions={pendingDecisions as DecisionSummary[]}
+      unresolvedBlockers={unresolvedBlockers as BlockerSummary[]}
+      meetingInsights={meetingInsightsList as MeetingInsightSummary[]}
+      integrations={integrationList as IntegrationSummary[]}
+      stats={{
+        openUpdates: openUpdatesCount,
+        pendingDecisions: pendingDecisionCount,
+        unresolvedBlockers: unresolvedBlockerCount,
+        replaceCandidates,
+      }}
     />
   );
 }

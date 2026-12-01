@@ -165,6 +165,154 @@ export const blockerComments = sqliteTable("blocker_comments", {
     .default(sql`(unixepoch())`),
 });
 
+// ─── Async Updates ─────────────────────────────────────────────────────────────
+export const asyncUpdates = sqliteTable("async_updates", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  type: text("type", {
+    enum: ["standup", "status_checkin", "custom"],
+  })
+    .notNull()
+    .default("custom"),
+  status: text("status", {
+    enum: ["open", "collecting", "closed"],
+  })
+    .notNull()
+    .default("open"),
+  createdBy: text("created_by")
+    .notNull()
+    .references(() => users.id),
+  responseCount: integer("response_count").notNull().default(0),
+  aiSummary: text("ai_summary"),
+  expiresAt: integer("expires_at", { mode: "timestamp" }),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+// ─── Update Submissions ──────────────────────────────────────────────────────
+export const updateSubmissions = sqliteTable("update_submissions", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  asyncUpdateId: text("async_update_id")
+    .notNull()
+    .references(() => asyncUpdates.id, { onDelete: "cascade" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id),
+  content: text("content").notNull(),
+  aiProcessed: integer("ai_processed").notNull().default(0),
+  aiFollowUpQuestions: text("ai_follow_up_questions"), // JSON array
+  submittedAt: integer("submitted_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+// ─── Decision Requests ───────────────────────────────────────────────────────
+export const decisionRequests = sqliteTable("decision_requests", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  options: text("options").notNull(), // JSON array of options
+  recommendedOption: text("recommended_option"), // AI recommendation, not a decision
+  context: text("context"), // AI-investigated context
+  requestedBy: text("requested_by")
+    .notNull()
+    .references(() => users.id), // who raised the need
+  decisionMakerId: text("decision_maker_id")
+    .notNull()
+    .references(() => users.id), // who must decide
+  status: text("status", {
+    enum: ["pending", "approved", "rejected", "more_info"],
+  })
+    .notNull()
+    .default("pending"),
+  reviewReason: text("review_reason"),
+  reviewedBy: text("reviewed_by").references(() => users.id),
+  reviewedAt: integer("reviewed_at", { mode: "timestamp" }),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+// ─── Meeting Insights ────────────────────────────────────────────────────────
+export const meetingInsights = sqliteTable("meeting_insights", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  externalEventId: text("external_event_id"),
+  minutesPerWeek: real("minutes_per_week").notNull(),
+  attendeeCount: integer("attendee_count").notNull().default(1),
+  asyncScore: integer("async_score").notNull().default(0), // 0-100
+  recommendation: text("recommendation", {
+    enum: ["replace", "shorten", "keep"],
+  })
+    .notNull()
+    .default("keep"),
+  rationale: text("rationale"), // AI-generated, flagged
+  isAiGenerated: integer("is_ai_generated").notNull().default(1),
+  status: text("status", {
+    enum: ["identified", "approved_for_experiment", "replaced", "kept", "rejected"],
+  })
+    .notNull()
+    .default("identified"),
+  timeSavedMinutes: real("time_saved_minutes").notNull().default(0),
+  leadDecisionBy: text("lead_decision_by").references(() => users.id),
+  leadDecisionAt: integer("lead_decision_at", { mode: "timestamp" }),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
+// ─── Integrations ────────────────────────────────────────────────────────────
+export const integrations = sqliteTable("integrations", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  provider: text("provider", {
+    enum: ["slack", "linear", "notion", "google_calendar"],
+  })
+    .notNull(),
+  status: text("status", {
+    enum: ["disconnected", "connected", "error"],
+  })
+    .notNull()
+    .default("disconnected"),
+  connectedAt: integer("connected_at", { mode: "timestamp" }),
+  lastSyncAt: integer("last_sync_at", { mode: "timestamp" }),
+  config: text("config"), // encrypted JSON
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
+
 // ─── Actions ─────────────────────────────────────────────────────────────────
 export const actions = sqliteTable("actions", {
   id: text("id").primaryKey(),
@@ -223,6 +371,11 @@ export type Blocker = typeof blockers.$inferSelect;
 export type BlockerComment = typeof blockerComments.$inferSelect;
 export type Action = typeof actions.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
+export type AsyncUpdate = typeof asyncUpdates.$inferSelect;
+export type UpdateSubmission = typeof updateSubmissions.$inferSelect;
+export type DecisionRequest = typeof decisionRequests.$inferSelect;
+export type MeetingInsight = typeof meetingInsights.$inferSelect;
+export type Integration = typeof integrations.$inferSelect;
 
 export type MeetingStatus = Meeting["status"];
 export type CampaignPhase = Campaign["phase"];

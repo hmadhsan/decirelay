@@ -1,61 +1,61 @@
 import {
-  Activity,
-  Clock,
+  MessageSquare,
+  Bot as BotIcon,
   ShieldCheck,
   Users as UsersIcon,
+  Clock,
   Zap,
 } from "lucide-react";
 
 const features = [
   {
-    icon: Zap,
-    title: "AI blocker investigation",
+    icon: MessageSquare,
+    title: "Async team updates",
     description:
-      "AI analyzes blockers, identifies missing information, suggests follow-up questions, and prepares decision recommendations — clearly flagged as AI-generated, never as verified facts.",
+      "Replace routine meetings with structured async progress updates. Team members respond in their own time; AI summarizes and follows up on missing information.",
+  },
+  {
+    icon: BotIcon,
+    title: "AI follow-up questions",
+    description:
+      "AI identifies gaps in updates and asks targeted questions so nothing important slips through before a decision is made.",
   },
   {
     icon: ShieldCheck,
-    title: "Structured decision requests",
+    title: "Human-led decisions",
     description:
-      "Create decisions with context, options, trade-offs, and recommendations. Route them to authorized decision-makers for approval, rejection, or requests for more information.",
+      "AI investigates blockers and recommends decision-makers &mdash; but humans always approve, reject, or request more information.",
   },
   {
     icon: UsersIcon,
-    title: "Human approval workflows",
+    title: "Blocker resolution",
     description:
-      "AI investigates and recommends; humans decide. Every approval, rejection, and reason is recorded in an immutable audit log with actor and timestamp.",
-  },
-  {
-    icon: Activity,
-    title: "Action and ownership tracking",
-    description:
-      "Approved decisions spawn actions with owners and deadlines. Track progress from todo to verified completion before blockers are resolved.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Decision history and accountability",
-    description:
-      "Complete audit trail of every state transition, who made it, when, and why. Workspace isolation ensures teams only see their own data.",
+      "Report blockers, let AI gather context, and route decisions to the right person. Every decision is recorded with an owner and outcome.",
   },
   {
     icon: Clock,
-    title: "Verification before resolution",
+    title: "Meeting intelligence",
     description:
-      "Blockers are not marked resolved merely because a decision was approved — follow-up actions must be verified complete first.",
+      "Identify which recurring meetings could be async workflows. Score, recommend, and track time saved &mdash; with human approval to act.",
+  },
+  {
+    icon: Zap,
+    title: "Integrations that work",
+    description:
+      "Connect Slack, Linear, Notion, and Google Calendar. Real connection status &mdash; never pretend an integration is connected.",
   },
 ];
 
 export default function FeaturesSection() {
   return (
     <section id="features" className="py-20 bg-white">
-      <div className="max-w-6xl mx-auto px-6">
+      <div className="max-w-[1386px] mx-auto px-6">
         <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold text-slate-900 tracking-tight mb-4">
-            Built for team decisions
+          <h2 className="text-[52px] leading-[1.02] tracking-[-1.04px] text-ink mb-4 font-feature-lig">
+            Three ways DeciRelay gives time back
           </h2>
-          <p className="text-lg text-slate-600 max-w-2xl mx-auto">
-            Everything a team needs to move from blocker to resolution —
-            transparently and accountably.
+          <p className="text-lg text-ink-63 max-w-[700px] mx-auto leading-relaxed">
+            Async communication, blocker &amp; decision resolution, and meeting intelligence.
           </p>
         </div>
 
@@ -63,14 +63,14 @@ export default function FeaturesSection() {
           {features.map((f) => {
             const Icon = f.icon;
             return (
-              <div key={f.title} className="bg-slate-50 border border-slate-100 rounded-xl p-6 hover:border-slate-200 transition-colors">
-                <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 mb-4">
+              <div key={f.title} className="bg-cream-50 border border-light rounded-[5px] p-6 hover:border-gold transition-colors">
+                <div className="w-10 h-10 rounded-[3px] bg-gold-light flex items-center justify-center text-gold-ui mb-4">
                   <Icon size={20} />
                 </div>
-                <h3 className="text-lg font-semibold text-slate-900 mb-2">
+                <h3 className="text-lg font-semibold text-ink mb-2 font-feature-lig">
                   {f.title}
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <p className="text-sm text-ink-70 leading-relaxed">
                   {f.description}
                 </p>
               </div>

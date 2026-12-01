@@ -3,82 +3,155 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import type { Campaign, Meeting, RestoreRequest } from "@/db/schema";
-import { formatHours } from "@/lib/utils";
-import { computeHoursSavedPerWeek } from "@/domain/meeting-reset-engine";
-import type { MeetingState } from "@/domain/meeting-reset-engine";
+import {
+  Plus,
+  Clock,
+  AlertTriangle,
+  Calendar,
+  Slack,
+  GitBranch,
+  Eye,
+  Send,
+  ShieldAlert,
+} from "lucide-react";
+import type { AsyncUpdateSummary, DecisionSummary, BlockerSummary, MeetingInsightSummary, IntegrationSummary } from "./page";
+
+interface Stats {
+  openUpdates: number;
+  pendingDecisions: number;
+  unresolvedBlockers: number;
+  replaceCandidates: number;
+}
 
 interface Props {
   session: { workspaceId: string; role: string; sub: string };
-  campaign: Campaign | null;
-  meetings: Meeting[];
-  pendingRequests: RestoreRequest[];
-  activeBlockers: Array<{ id: string; title: string; priority: string; status: string; updatedAt: Date }>;
-  resolvedBlockers: Array<{ id: string; title: string; status: string; resolvedAt: Date | null }>;
-  actionsRequiringAttention: Array<{ id: string; title: string; status: string; deadline: Date | null; ownerId: string }>;
-  recentActivity: Array<{ id: string; actorName?: string | null; entityType: string; entityId: string; action: string; createdAt: Date }>;
+  timeSavedMinutes: number;
+  asyncUpdates: AsyncUpdateSummary[];
+  pendingDecisions: DecisionSummary[];
+  unresolvedBlockers: BlockerSummary[];
+  meetingInsights: MeetingInsightSummary[];
+  integrations: IntegrationSummary[];
+  stats: Stats;
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  active: "bg-slate-100 text-slate-700",
-  excluded: "bg-blue-100 text-blue-700",
-  paused: "bg-amber-100 text-amber-800",
-  pending_restore: "bg-purple-100 text-purple-800",
-  restored: "bg-green-100 text-green-800",
-  expired: "bg-red-100 text-red-800",
-  purged: "bg-slate-200 text-slate-500",
+const PRIORITY_COLORS: Record<string, string> = {
+  low: "bg-light-on-dark text-dark",
+  medium: "bg-blue-100 text-blue-700",
+  high: "bg-amber-100 text-amber-800",
+  critical: "bg-red-100 text-red-800",
 };
 
-export default function DashboardClient({ session, campaign, meetings, pendingRequests, activeBlockers, resolvedBlockers, actionsRequiringAttention, recentActivity }: Props) {
+const STATUS_COLORS: Record<string, string> = {
+  open: "bg-light text-ink-70",
+  collecting: "bg-blue-100 text-blue-700",
+  closed: "bg-green-100 text-green-800",
+  pending: "bg-amber-100 text-amber-800",
+  approved: "bg-green-100 text-green-800",
+  rejected: "bg-red-100 text-red-800",
+  more_info: "bg-purple-100 text-purple-800",
+  identified: "bg-light text-ink-70",
+  approved_for_experiment: "bg-blue-100 text-blue-700",
+  replaced: "bg-green-100 text-green-800",
+  kept: "bg-green-100 text-green-800",
+  disconnected: "bg-light text-ink-52",
+  connected: "bg-green-100 text-green-700",
+  error: "bg-red-100 text-red-700",
+};
+
+const RECOMMENDATION_COLORS: Record<string, string> = {
+  replace: "bg-red-50 text-red-700 border-red-100",
+  shorten: "bg-amber-50 text-amber-700 border-amber-100",
+  keep: "bg-green-50 text-green-700 border-green-100",
+};
+
+const PROVIDER_LABELS: Record<string, string> = {
+  slack: "Slack",
+  linear: "Linear",
+  notion: "Notion",
+  google_calendar: "Google Calendar",
+};
+
+const PROVIDER_ICONS: Record<string, typeof Slack> = {
+  slack: Slack,
+  linear: GitBranch,
+  notion: Eye,
+  google_calendar: Calendar,
+};
+
+function IntegrationRow({ int }: { int: IntegrationSummary }) {
+  const Icon = PROVIDER_ICONS[int.provider] ?? Slack;
+  return (
+    <div key={int.id} className="px-6 py-4 flex items-center justify-between border-b border-light last:border-0">
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 rounded-[3px] bg-light flex items-center justify-center text-ink-52">
+          <Icon className="w-5 h-5" />
+        </div>
+        <div>
+          <div className="font-medium text-ink">{PROVIDER_LABELS[int.provider]}</div>
+          <div className="text-[10px] text-ink-52">
+            {int.status === "connected"
+              ? "Connected"
+              : int.status === "error"
+                ? "Connection error"
+                : "Not connected"}
+          </div>
+        </div>
+      </div>
+      <span
+        className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[int.status] ?? STATUS_COLORS.disconnected} font-feature-lig`}
+      >
+        {int.status}
+      </span>
+    </div>
+  );
+}
+
+export default function DashboardClient({
+  session,
+  timeSavedMinutes,
+  asyncUpdates,
+  pendingDecisions,
+  unresolvedBlockers,
+  meetingInsights,
+  integrations,
+  stats,
+}: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [openCreateUpdate, setOpenCreateUpdate] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    title: "",
+    description: "",
+    type: "standup" as "standup" | "status_checkin" | "custom",
+  });
 
   const isLead = session.role === "lead";
 
-  const meetingStates: MeetingState[] = meetings.map((m) => ({
-    id: m.id,
-    status: m.status,
-    originalMinutesPerWeek: m.originalMinutesPerWeek,
-    restoredMinutesPerWeek: m.restoredMinutesPerWeek,
-    expiresAt: m.expiresAt ? new Date(m.expiresAt) : null,
-  }));
+  const hoursSaved = (timeSavedMinutes / 60).toFixed(1);
 
-  const hoursSaved = computeHoursSavedPerWeek(meetingStates);
-
-  async function startCampaign() {
+  async function createAsyncUpdate() {
     setError("");
     setLoading(true);
     try {
-      const res = await fetch("/api/campaigns", {
+      const res = await fetch("/api/async-updates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pauseDays: 14 }),
+        body: JSON.stringify(createForm),
       });
       const data = await res.json() as { error?: { message: string } };
-      if (!res.ok) { setError(data.error?.message ?? "Failed to start campaign."); return; }
+      if (!res.ok) {
+        setError(data.error?.message ?? "Failed to create update.");
+        return;
+      }
+      setOpenCreateUpdate(false);
+      setCreateForm({ title: "", description: "", type: "standup" });
       router.refresh();
-    } catch { setError("Network error."); } finally { setLoading(false); }
-  }
-
-  async function executePause() {
-    if (!campaign) return;
-    setError(""); setLoading(true);
-    try {
-      const res = await fetch(`/api/campaigns/${campaign.id}/pause`, { method: "POST" });
-      const data = await res.json() as { error?: { message: string } };
-      if (!res.ok) { setError(data.error?.message ?? "Failed to execute pause."); return; }
-      router.refresh();
-    } catch { setError("Network error."); } finally { setLoading(false); }
-  }
-
-  async function toggleExclude(meetingId: string) {
-    if (!campaign) return;
-    try {
-      const res = await fetch(`/api/campaigns/${campaign.id}/meetings/${meetingId}/exclude`, { method: "PATCH" });
-      if (!res.ok) { const d = await res.json() as { error?: { message: string } }; setError(d.error?.message ?? "Error"); return; }
-      router.refresh();
-    } catch { setError("Network error."); }
+    } catch {
+      setError("Network error.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function logout() {
@@ -86,464 +159,398 @@ export default function DashboardClient({ session, campaign, meetings, pendingRe
     router.push("/login");
   }
 
-  const stats = [
-    { label: "Total Meetings", value: meetings.length },
-    { label: "Paused", value: meetings.filter((m) => m.status === "paused").length },
-    { label: "Pending Approval", value: pendingRequests.length },
-    { label: "Hours Saved/Wk", value: formatHours(hoursSaved) },
-  ];
-
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* Top Nav */}
-      <nav className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm">D</div>
-          <span className="font-semibold text-slate-900">DeciRelay</span>
-          <span className="text-slate-300 mx-1">|</span>
-          <span className="text-sm text-slate-500">Meeting Reset</span>
+    <div className="min-h-screen bg-cream text-ink">
+      <nav className="bg-white/80 backdrop-blur-md border-b border-light sticky top-0 z-20 px-6 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-[3px] bg-dark flex items-center justify-center text-white font-bold text-xs font-feature-lig">D</div>
+          <span className="font-semibold text-ink tracking-tight text-[20px] leading-[1.2] tracking-[-0.2px]">DeciRelay</span>
+          <span className="text-ink-52 mx-1 text-xs">|</span>
+          <span className="text-xs text-ink-52">Dashboard</span>
         </div>
         <div className="flex items-center gap-4">
-          <span className="text-sm text-slate-500 capitalize">{session.role}</span>
-          <button onClick={logout} className="text-sm text-slate-500 hover:text-slate-900">Sign out</button>
+          <span className="text-[10px] text-ink-52 capitalize font-feature-lig">{session.role}</span>
+          <button onClick={logout} className="text-sm text-ink-63 hover:text-ink transition-colors font-feature-lig">
+            Sign out
+          </button>
         </div>
       </nav>
 
-      <main className="max-w-5xl mx-auto px-6 py-8 space-y-6">
+      <main className="max-w-[1386px] mx-auto px-6 py-8 space-y-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Meeting Reset Dashboard</h1>
-            <p className="text-slate-500 text-sm mt-0.5">Identify and eliminate meetings that don&apos;t need to exist.</p>
+            <h1 className="text-[32px] leading-[0.9] tracking-[-0.32px] text-ink mb-1 font-feature-lig">
+              Dashboard
+            </h1>
+            <p className="text-[14px] text-ink-63 mt-1">
+              Give teams their working time back. Async updates, decisions, and meeting intelligence.
+            </p>
           </div>
-          {isLead && !campaign && (
+          {isLead && (
             <button
-              onClick={startCampaign}
-              disabled={loading}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors"
+              onClick={() => setOpenCreateUpdate(true)}
+              className="bg-dark text-white px-4 py-2 rounded-[5px] text-sm font-semibold hover:bg-dark-brown transition-colors font-feature-lig whitespace-nowrap"
             >
-              {loading ? "Starting…" : "Start Calendar Scan"}
+              <Plus className="mr-2 h-4 w-4" /> Create Async Update
             </button>
           )}
         </div>
 
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-red-700">{error}</div>
-        )}
-
-        {/* Stats */}
-        {campaign && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {stats.map((s) => (
-              <div key={s.label} className="bg-white border border-slate-200 rounded-xl p-4">
-                <div className="text-xs text-slate-500 uppercase tracking-wide">{s.label}</div>
-                <div className="text-2xl font-bold text-slate-900 mt-1">{s.value}</div>
-              </div>
-            ))}
+          <div className="bg-red-50 border border-red-200 rounded-[5px] p-4 text-sm text-red-700">
+            {error}
           </div>
         )}
 
-        {/* Campaign Phase Banner */}
-        {campaign && (
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className={`text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                    campaign.phase === "preview" ? "bg-blue-100 text-blue-700" :
-                    campaign.phase === "paused" ? "bg-amber-100 text-amber-800" :
-                    "bg-green-100 text-green-800"
-                  }`}>
-                    {campaign.phase === "preview" ? "Dry-Run Preview" :
-                     campaign.phase === "paused" ? "Soft-Pause Active" : "Completed"}
-                  </span>
-                </div>
-                <p className="text-sm text-slate-600">
-                  {campaign.phase === "preview" && "Review meetings below and exclude any that should not be reset. Then execute the soft-pause."}
-                  {campaign.phase === "paused" && `Pause window: ${campaign.pauseDays} days. Teams can submit restore requests.${campaign.pauseEndsAt ? ` Ends ${new Date(campaign.pauseEndsAt).toLocaleDateString()}.` : ""}`}
-                  {campaign.phase === "completed" && "Reset complete. Review surviving meetings."}
-                </p>
-              </div>
-              {isLead && campaign.phase === "preview" && (
-                <button
-                  onClick={executePause}
-                  disabled={loading}
-                  className="bg-amber-500 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-amber-600 disabled:opacity-60 transition-colors whitespace-nowrap"
-                >
-                  {loading ? "Pausing…" : "Execute Soft-Pause"}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Demo Data Notice */}
-        {campaign && (
-          <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-sm text-blue-700">
-            <strong>Demo mode:</strong> Showing sample calendar data. Connect Google Calendar credentials to scan your real workspace meetings. See <code>docs/INTEGRATIONS.md</code>.
-          </div>
-        )}
-
-        {/* Actions Requiring Attention */}
-        {actionsRequiringAttention.length > 0 && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-amber-100 flex items-center justify-between">
-              <h2 className="font-semibold text-slate-900">Actions Requiring Your Attention</h2>
-              <a
-                href="/actions"
-                className="text-xs border border-amber-300 rounded px-2.5 py-1 text-amber-700 hover:bg-amber-100"
-              >
-                View All
-              </a>
-            </div>
-            <div className="divide-y divide-amber-100">
-              {actionsRequiringAttention.map((a) => {
-                const overdue = a.deadline && new Date(a.deadline) < new Date();
-                return (
-                  <div key={a.id} className="px-5 py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-slate-900 text-sm">{a.title}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          Status: {a.status.replace("_", " ")}
-                          {a.deadline && ` • Deadline: ${new Date(a.deadline).toLocaleDateString()}`}
-                        </div>
-                        {overdue && (
-                          <div className="text-xs text-red-600 mt-1">⚠ Overdue</div>
-                        )}
-                      </div>
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${
-                        a.status === "in_progress" ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-700"
-                      }`}>
-                        {a.status.replace("_", " ")}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Active Blockers */}
-        {activeBlockers.length > 0 && (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="font-semibold text-slate-900">Active Blockers</h2>
-              <Link
-                href="/blockers"
-                className="text-xs border border-slate-300 rounded px-2.5 py-1 text-slate-600 hover:bg-slate-50"
-              >
-                View All
-              </Link>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {activeBlockers.map((b) => (
-                <div key={b.id} className="px-5 py-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="font-medium text-slate-900 text-sm">{b.title}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        Priority: {b.priority} • Status: {b.status.replace("_", " ")}
-                      </div>
-                    </div>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${
-                      b.priority === "critical" ? "bg-red-100 text-red-700" :
-                      b.priority === "high" ? "bg-amber-100 text-amber-700" :
-                      b.priority === "medium" ? "bg-blue-100 text-blue-700" :
-                      "bg-slate-100 text-slate-700"
-                    }`}>
-                      {b.priority}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Recently Resolved Blockers */}
-        {resolvedBlockers.length > 0 && (
-          <div className="bg-green-50 border border-green-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-green-100 flex items-center justify-between">
-              <h2 className="font-semibold text-slate-900">Recently Resolved</h2>
-              <Link
-                href="/blockers"
-                className="text-xs border border-green-300 rounded px-2.5 py-1 text-green-700 hover:bg-green-100"
-              >
-                View All
-              </Link>
-            </div>
-            <div className="divide-y divide-green-100">
-              {resolvedBlockers.map((b) => (
-                <div key={b.id} className="px-5 py-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="font-medium text-slate-900 text-sm">{b.title}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        Status: {b.status.replace("_", " ")}
-                        {b.resolvedAt && ` • Resolved ${new Date(b.resolvedAt).toLocaleDateString()}`}
-                      </div>
-                    </div>
-                    <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded">
-                      {b.status.replace("_", " ")}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Recent Activity */}
-        {recentActivity.length > 0 && (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="font-semibold text-slate-900">Recent Activity</h2>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {recentActivity.map((a) => (
-                <div key={a.id} className="px-5 py-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm text-slate-700">
-                        <span className="font-medium">{a.actorName ?? "Unknown user"}</span>{" "}
-                        <span className="text-slate-500">{a.action}</span>{" "}
-                        <span className="text-slate-400">{a.entityType} #{a.entityId.slice(0, 8)}</span>
-                      </div>
-                      <div className="text-xs text-slate-400 mt-0.5">
-                        {new Date(a.createdAt).toLocaleString()}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Meetings Table */}
-        {campaign && meetings.length > 0 && (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100">
-              <h2 className="font-semibold text-slate-900">Recurring Meetings</h2>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {meetings.map((m) => (
-                <MeetingRow
-                  key={m.id}
-                  meeting={m}
-                  campaignPhase={campaign.phase}
-                  isLead={isLead}
-                  onExclude={toggleExclude}
-                  onRefresh={() => router.refresh()}
-                  onError={setError}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Pending Approvals */}
-        {pendingRequests.length > 0 && isLead && (
-          <PendingApprovalsSection
-            requests={pendingRequests}
-            meetings={meetings}
-            onRefresh={() => router.refresh()}
-            onError={setError}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <StatCard
+            label="Time Saved / Week"
+            value={hoursSaved + "h"}
+            description="From replaced meetings"
+            icon={Clock}
+            color="text-gold-ui bg-gold-light"
           />
-        )}
+          <StatCard
+            label="Open Async Updates"
+            value={stats.openUpdates}
+            description="Awaiting team responses"
+            icon={Send}
+            color="text-blue-600 bg-blue-50"
+          />
+          <StatCard
+            label="Pending Decisions"
+            value={stats.pendingDecisions}
+            description="Awaiting your review"
+            icon={AlertTriangle}
+            color="text-amber-600 bg-amber-50"
+          />
+          <StatCard
+            label="Unresolved Blockers"
+            value={stats.unresolvedBlockers}
+            description="Needs attention"
+            icon={ShieldAlert}
+            color="text-red-600 bg-red-50"
+          />
+        </div>
 
-        {/* Empty State */}
-        {!campaign && (
-          <div className="text-center py-16">
-            <div className="text-5xl mb-4">📅</div>
-            <h2 className="text-xl font-semibold text-slate-900">No active reset campaign</h2>
-            <p className="text-slate-500 text-sm mt-2 max-w-sm mx-auto">
-              Start a calendar scan to identify recurring meetings that could be replaced with async workflows.
-            </p>
-            {isLead && (
+        <section className="bg-white border border-light rounded-[5px] overflow-hidden">
+          <div className="px-6 py-5 border-b border-light flex items-center justify-between">
+            <div>
+              <h2 className="font-semibold text-ink">Async Updates</h2>
+              <p className="text-[14px] text-ink-63">
+                Replace status meetings with written updates. AI follows up on missing info.
+              </p>
+            </div>
+            {asyncUpdates.length === 0 && isLead && (
               <button
-                onClick={startCampaign}
-                disabled={loading}
-                className="mt-6 bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-60"
+                onClick={() => setOpenCreateUpdate(true)}
+                className="text-[13px] border border-dark rounded-full text-dark hover:bg-dark-brown transition-colors px-3 py-1 font-feature-lig"
               >
-                {loading ? "Scanning…" : "Start Calendar Scan"}
+                + Create
               </button>
             )}
           </div>
-        )}
-      </main>
-    </div>
-  );
-}
 
-function MeetingRow({
-  meeting, campaignPhase, isLead, onExclude, onRefresh, onError
-}: {
-  meeting: Meeting;
-  campaignPhase: string;
-  isLead: boolean;
-  onExclude: (id: string) => void;
-  onRefresh: () => void;
-  onError: (err: string) => void;
-}) {
-  const [showRestoreForm, setShowRestoreForm] = useState(false);
-  const [showInvestigation, setShowInvestigation] = useState(false);
-  const [investigation, setInvestigation] = useState<null | Record<string, unknown>>(null);
-  const [investigationLoading, setInvestigationLoading] = useState(false);
-  const [restoreForm, setRestoreForm] = useState({ goal: "", whyNotAsync: "", requestedMinutes: 20 });
-  const [restoreLoading, setRestoreLoading] = useState(false);
-
-  async function investigate() {
-    setInvestigationLoading(true);
-    setShowInvestigation(true);
-    try {
-      const res = await fetch(`/api/meetings/${meeting.id}/investigate`, { method: "POST" });
-      const data = await res.json() as { investigation: Record<string, unknown> };
-      setInvestigation(data.investigation);
-    } catch { onError("Failed to run investigation."); } finally { setInvestigationLoading(false); }
-  }
-
-  async function submitRestore() {
-    setRestoreLoading(true);
-    try {
-      const res = await fetch("/api/restore-requests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ meetingId: meeting.id, ...restoreForm }),
-      });
-      const data = await res.json() as { error?: { message: string } };
-      if (!res.ok) { onError(data.error?.message ?? "Failed to submit request."); return; }
-      setShowRestoreForm(false);
-      onRefresh();
-    } catch { onError("Network error."); } finally { setRestoreLoading(false); }
-  }
-
-  const canExclude = isLead && campaignPhase === "preview" && (meeting.status === "active" || meeting.status === "excluded");
-  const canRestore = meeting.status === "paused";
-
-  return (
-    <div className="px-5 py-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-medium text-slate-900 truncate">{meeting.title}</span>
-            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[meeting.status] ?? STATUS_COLORS.active}`}>
-              {meeting.status.replace("_", " ")}
-            </span>
-          </div>
-          <div className="text-sm text-slate-500 mt-0.5">
-            {meeting.originalMinutesPerWeek}m/wk · {meeting.attendeeCount} attendees
-            {meeting.restoredMinutesPerWeek && ` → Restored at ${meeting.restoredMinutesPerWeek}m/wk`}
-            {meeting.expiresAt && ` · Expires ${new Date(meeting.expiresAt).toLocaleDateString()}`}
-          </div>
-        </div>
-        <div className="flex gap-2 flex-shrink-0">
-          <button
-            onClick={investigate}
-            className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-600 hover:border-blue-400 hover:text-blue-700 transition-colors"
-          >
-            AI Investigate
-          </button>
-          {canExclude && (
-            <button
-              onClick={() => onExclude(meeting.id)}
-              className={`text-xs border rounded-lg px-2.5 py-1.5 transition-colors ${
-                meeting.status === "excluded"
-                  ? "border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                  : "border-slate-300 text-slate-600 hover:border-slate-400"
-              }`}
-            >
-              {meeting.status === "excluded" ? "✓ Protected" : "Protect"}
-            </button>
-          )}
-          {canRestore && (
-            <button
-              onClick={() => setShowRestoreForm(!showRestoreForm)}
-              className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-600 hover:border-purple-400 hover:text-purple-700 transition-colors"
-            >
-              Request Restore
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* AI Investigation Panel */}
-      {showInvestigation && (
-        <div className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="font-semibold text-amber-900">🤖 AI Investigation</span>
-            <span className="text-xs text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">AI-generated — not verified facts</span>
-            <button onClick={() => setShowInvestigation(false)} className="text-amber-600 hover:text-amber-800 ml-2">✕</button>
-          </div>
-          {investigationLoading ? (
-            <div className="text-amber-700">Analyzing meeting…</div>
-          ) : investigation ? (
-            <div className="space-y-3">
-              <p className="text-amber-900">{String(investigation.summary ?? "")}</p>
-              {(Array.isArray(investigation.followUpQuestions) && investigation.followUpQuestions.length > 0) && (
-                <div>
-                  <div className="font-medium text-amber-800 mb-1">Questions to ask:</div>
-                  <ul className="list-disc list-inside space-y-0.5 text-amber-800">
-                    {(investigation.followUpQuestions as string[]).map((q: string, i: number) => <li key={i}>{q}</li>)}
-                  </ul>
-                </div>
-              )}
-              {Boolean(investigation.asyncAlternative) && (
-                <div>
-                  <div className="font-medium text-amber-800 mb-1">Async alternative:</div>
-                  <p className="text-amber-800">{String(investigation.asyncAlternative ?? "")}</p>
-                </div>
+          {asyncUpdates.length === 0 ? (
+            <div className="px-6 py-16 text-center">
+              <div className="text-4xl mb-4">📝</div>
+              <h3 className="text-lg font-semibold text-ink">No async updates yet</h3>
+              <p className="text-[14px] text-ink-63 text-sm mt-2 max-w-md mx-auto">
+                Create your first async update to replace a recurring status meeting. Team members respond in their own time.
+              </p>
+              {isLead && (
+                <button
+                  onClick={() => setOpenCreateUpdate(true)}
+                  className="mt-6 bg-dark text-white px-5 py-2.5 rounded-[5px] text-sm font-semibold hover:bg-dark-brown transition-colors font-feature-lig whitespace-nowrap"
+                >
+                  Create First Update
+                </button>
               )}
             </div>
-          ) : null}
-        </div>
-      )}
+          ) : (
+            <div className="divide-y divide-light">
+              {asyncUpdates.map((u) => (
+                <div key={u.id} className="px-6 py-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[u.type] ?? STATUS_COLORS.open} font-feature-lig`}
+                        >
+                          {u.type.replace("_", " ")}
+                        </span>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[u.status] ?? STATUS_COLORS.open} font-feature-lig`}
+                        >
+                          {u.status}
+                        </span>
+                      </div>
+                      <Link
+                        href={`/async-updates/${u.id}`}
+                        className="font-medium text-ink hover:text-dark hover:underline font-feature-lig"
+                      >
+                        {u.title}
+                      </Link>
+                      <p className="text-[14px] text-ink-63 mt-1 line-clamp-2">
+                        {u.description ? u.description.slice(0, 120) + "…" : ""}
+                      </p>
+                      <div className="text-[10px] text-ink-52 mt-2 flex items-center gap-3">
+                        <span>{u.responseCount} response(s)</span>
+                        <span>•</span>
+                        <span>{u.creatorName ? `by ${u.creatorName}` : "by you"}</span>
+                        <span>•</span>
+                        <span>{new Date(u.createdAt).toLocaleDateString()}</span>
+                      </div>
+                    </div>
+                    <Link
+                      href={`/async-updates/${u.id}`}
+                      className="text-[13px] border border-dark rounded-[3px] text-ink-63 hover:bg-dark-brown transition-colors px-3 py-1 whitespace-nowrap font-feature-lig"
+                    >
+                      View
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
-      {/* Restore Request Form */}
-      {showRestoreForm && (
-        <div className="mt-3 bg-purple-50 border border-purple-200 rounded-lg p-4 text-sm space-y-3">
-          <div className="font-semibold text-purple-900">Request to Restore: {meeting.title}</div>
-          <div>
-            <label className="block text-xs font-medium text-purple-800 mb-1">What is the goal of this meeting?</label>
-            <textarea
-              rows={2}
-              value={restoreForm.goal}
-              onChange={(e) => setRestoreForm({ ...restoreForm, goal: e.target.value })}
-              className="w-full border border-purple-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400"
-              placeholder="e.g. Align on sprint priorities and unblock engineers"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-purple-800 mb-1">Why can&apos;t this be async?</label>
-            <textarea
-              rows={2}
-              value={restoreForm.whyNotAsync}
-              onChange={(e) => setRestoreForm({ ...restoreForm, whyNotAsync: e.target.value })}
-              className="w-full border border-purple-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400"
-              placeholder="e.g. Requires real-time debate to reach a decision"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-purple-800 mb-1">Requested duration (minutes/week)</label>
-            <input
-              type="number"
-              min={5} max={120}
-              value={restoreForm.requestedMinutes}
-              onChange={(e) => setRestoreForm({ ...restoreForm, requestedMinutes: Number(e.target.value) })}
-              className="border border-purple-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-400 w-24"
-            />
-            <span className="text-purple-700 ml-2 text-xs">Original: {meeting.originalMinutesPerWeek}m</span>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={submitRestore}
-              disabled={restoreLoading || !restoreForm.goal || !restoreForm.whyNotAsync}
-              className="bg-purple-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-purple-700 disabled:opacity-60"
+        {pendingDecisions.length > 0 && (
+          <section className="bg-amber-50 border border-amber-100 rounded-[5px] overflow-hidden">
+            <div className="px-6 py-5 border-b border-amber-200 flex items-center justify-between">
+              <div>
+                <h2 className="font-semibold text-ink">Pending Decisions</h2>
+                <p className="text-[14px] text-amber-600">
+                  Decisions awaiting your review. AI recommends &mdash; you decide.
+                </p>
+              </div>
+              <Link
+                href="/decisions"
+                className="text-[13px] border border-amber-300 rounded-[3px] text-amber-700 hover:bg-amber-100 transition-colors px-3 py-1 font-feature-lig whitespace-nowrap"
+              >
+                View All
+              </Link>
+            </div>
+            <div className="divide-y divide-amber-200">
+              {pendingDecisions.map((d) => (
+                <div key={d.id} className="px-6 py-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800 font-feature-lig">
+                        Pending
+                      </span>
+                      <Link
+                        href={`/decisions/${d.id}`}
+                        className="font-medium text-ink hover:text-dark hover:underline mt-0.5 block font-feature-lig"
+                      >
+                        {d.title}
+                      </Link>
+                      <div className="text-[10px] text-ink-52 mt-1">
+                        Decision needed from you &bull; {new Date(d.createdAt).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <Link
+                      href={`/decisions/${d.id}`}
+                      className="bg-amber-600 text-white text-[13px] px-3 py-1.5 rounded-[3px] hover:bg-amber-700 whitespace-nowrap font-feature-lig"
+                    >
+                      Review
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {unresolvedBlockers.length > 0 && (
+          <section className="bg-white border border-light rounded-[5px] overflow-hidden">
+            <div className="px-6 py-5 border-b border-light flex items-center justify-between">
+              <div>
+                <h2 className="font-semibold text-ink">Unresolved Blockers</h2>
+                <p className="text-[14px] text-ink-63">
+                  Blockers that need attention. AI helps investigate and route decisions.
+                </p>
+              </div>
+              <Link
+                href="/blockers"
+                className="text-[13px] border border-dark rounded-[3px] text-ink-63 hover:bg-dark-brown transition-colors px-3 py-1 font-feature-lig whitespace-nowrap"
+              >
+                View All
+              </Link>
+            </div>
+            <div className="divide-y divide-light">
+              {unresolvedBlockers.map((b) => (
+                <div key={b.id} className="px-6 py-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${PRIORITY_COLORS[b.priority] ?? PRIORITY_COLORS.medium} font-feature-lig`}
+                        >
+                          {b.priority}
+                        </span>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${STATUS_COLORS[b.status] ?? STATUS_COLORS.open} font-feature-lig`}
+                        >
+                          {b.status}
+                        </span>
+                      </div>
+                      <Link
+                        href={`/blockers/${b.id}`}
+                        className="font-medium text-ink hover:text-dark hover:underline font-feature-lig"
+                      >
+                        {b.title}
+                      </Link>
+                      <div className="text-[10px] text-ink-52 mt-1">
+                        {new Date(b.updatedAt).toLocaleDateString()}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="bg-white border border-light rounded-[5px] overflow-hidden">
+          <div className="px-6 py-5 border-b border-light flex items-center justify-between">
+            <div>
+              <h2 className="font-semibold text-ink">Meeting Intelligence</h2>
+              <p className="text-[14px] text-ink-63">
+                Identify meetings that could become async workflows.
+              </p>
+            </div>
+            <Link
+              href="/meeting-insights"
+              className="text-[13px] border border-dark rounded-[3px] text-ink-63 hover:bg-dark-brown transition-colors px-3 py-1 font-feature-lig whitespace-nowrap"
             >
-              {restoreLoading ? "Submitting…" : "Submit Request"}
-            </button>
-            <button onClick={() => setShowRestoreForm(false)} className="text-purple-600 px-3 py-1.5 text-xs hover:underline">Cancel</button>
+              View All
+            </Link>
+          </div>
+
+          {meetingInsights.length === 0 ? (
+            <div className="px-6 py-12 text-center">
+              <div className="text-4xl mb-4">📅</div>
+              <h3 className="text-lg font-semibold text-ink">No meeting insights yet</h3>
+              <p className="text-[14px] text-ink-63 text-sm mt-2 max-w-md mx-auto">
+                Add recurring meetings to see which ones could be replaced with async updates.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-light">
+              {meetingInsights.map((m) => (
+                <div key={m.id} className="px-6 py-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${RECOMMENDATION_COLORS[m.recommendation] ?? RECOMMENDATION_COLORS.keep} font-feature-lig`}
+                        >
+                          {m.recommendation}
+                        </span>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${m.isAiGenerated ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"} font-feature-lig`}
+                        >
+                          {m.isAiGenerated ? "AI suggestion" : "Verified"}
+                        </span>
+                      </div>
+                      <div className="font-medium text-ink">{m.title}</div>
+                      <div className="text-sm text-ink-52 mt-1">
+                        {m.minutesPerWeek}m/wk &bull; {m.attendeeCount} attendees
+                      </div>
+                      <div className="mt-2 flex items-center gap-3">
+                        <span className="text-[10px] text-ink-52">Async score: {m.asyncScore}/100</span>
+                        <span className="w-[1px] h-3 bg-light mx-1" />
+                        <span className="text-[10px] text-ink-52">
+                          {m.status.replace("_", " ")}
+                        </span>
+                      </div>
+                    </div>
+                    {m.status === "identified" && isLead && (
+                      <Link
+                        href={`/meeting-insights/${m.id}`}
+                        className="text-[13px] border border-dark rounded-[3px] text-ink-63 hover:bg-dark-brown transition-colors px-3 py-1 whitespace-nowrap font-feature-lig"
+                      >
+                        Review
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="bg-white border border-light rounded-[5px] overflow-hidden">
+          <div className="px-6 py-5 border-b border-light flex items-center justify-between">
+            <div>
+              <h2 className="font-semibold text-ink">Integrations</h2>
+              <p className="text-[14px] text-ink-63">
+                Connect the tools your team already uses.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-light">
+            {integrations.map((int) => <IntegrationRow key={int.id} int={int} />)}
+          </div>
+        </section>
+      </main>
+
+      {openCreateUpdate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 backdrop-blur-sm" onClick={() => setOpenCreateUpdate(false)}>
+          <div className="bg-white rounded-[8px] p-6 md:p-8 w-full max-w-md mx-4 shadow-[0_18px_44px_rgba(0,0,0,0.28)]" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-semibold text-ink mb-4 font-feature-lig">Create Async Update</h3>
+            <form onSubmit={(e) => { e.preventDefault(); createAsyncUpdate(); }} className="space-y-4">
+              <div>
+                <label className="block text-[10px] font-medium text-ink-70 mb-1 font-feature-lig">Title</label>
+                <input
+                  required
+                  value={createForm.title}
+                  onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
+                  className="w-full border border-light rounded-[5px] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-dark font-feature-lig"
+                  placeholder="e.g. Daily standup"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-ink-70 mb-1 font-feature-lig">Description / Prompt</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={createForm.description}
+                  onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                  className="w-full border border-light rounded-[5px] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-dark font-feature-lig"
+                  placeholder="e.g. What did you ship yesterday? What are you working on today? Any blockers?"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-ink-70 mb-1 font-feature-lig">Type</label>
+                <select
+                  value={createForm.type}
+                  onChange={(e) => setCreateForm({ ...createForm, type: e.target.value as "standup" | "status_checkin" | "custom" })}
+                  className="w-full border border-light rounded-[5px] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-dark font-feature-lig"
+                >
+                  <option value="standup">Daily Standup</option>
+                  <option value="status_checkin">Status Check-in</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex-1 bg-dark text-white px-4 py-2 rounded-[5px] text-sm font-semibold hover:bg-dark-brown disabled:opacity-60 font-feature-lig whitespace-nowrap"
+                >
+                  {loading ? "Creating…" : "Create Update"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpenCreateUpdate(false)}
+                  className="flex-1 text-ink-600 px-4 py-2 rounded-[5px] text-sm hover:bg-dark/5 font-feature-lig whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -551,94 +558,30 @@ function MeetingRow({
   );
 }
 
-function PendingApprovalsSection({
-  requests, meetings, onRefresh, onError
+function StatCard({
+  label,
+  value,
+  description,
+  icon: Icon,
+  color,
 }: {
-  requests: RestoreRequest[];
-  meetings: Meeting[];
-  onRefresh: () => void;
-  onError: (err: string) => void;
+  label: string;
+  value: string | number;
+  description: string;
+  icon: typeof Clock;
+  color: string;
 }) {
-  const meetingMap = Object.fromEntries(meetings.map((m) => [m.id, m]));
-
-  async function review(id: string, action: "approve" | "reject", reason: string, approvedMinutes?: number) {
-    try {
-      const res = await fetch(`/api/restore-requests/${id}/review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, reason, approvedMinutes }),
-      });
-      const data = await res.json() as { error?: { message: string } };
-      if (!res.ok) { onError(data.error?.message ?? "Review failed."); return; }
-      onRefresh();
-    } catch { onError("Network error."); }
-  }
-
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-      <div className="px-5 py-4 border-b border-slate-100">
-        <h2 className="font-semibold text-slate-900">Pending Restore Approvals ({requests.length})</h2>
-      </div>
-      <div className="divide-y divide-slate-100">
-        {requests.map((r) => {
-          const m = meetingMap[r.meetingId];
-          return (
-            <ApprovalRow key={r.id} request={r} meeting={m} onReview={review} />
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function ApprovalRow({
-  request, meeting, onReview
-}: {
-  request: RestoreRequest;
-  meeting: Meeting | undefined;
-  onReview: (id: string, action: "approve" | "reject", reason: string, minutes?: number) => void;
-}) {
-  const [reason, setReason] = useState("");
-  const [minutes, setMinutes] = useState(request.requestedMinutes);
-
-  return (
-    <div className="px-5 py-4 space-y-3">
-      <div>
-        <div className="font-medium text-slate-900">{meeting?.title ?? "Unknown meeting"}</div>
-        <div className="text-sm text-slate-500">Requested: {request.requestedMinutes}m/wk</div>
-      </div>
-      <div className="bg-slate-50 rounded-lg p-3 text-sm space-y-1">
-        <div><span className="font-medium text-slate-700">Goal:</span> {request.goal}</div>
-        <div><span className="font-medium text-slate-700">Why not async:</span> {request.whyNotAsync}</div>
-      </div>
-      <div className="flex flex-wrap gap-2 items-center">
-        <span className="text-xs text-slate-500">Approve at:</span>
-        <input
-          type="number" min={5} max={120}
-          value={minutes}
-          onChange={(e) => setMinutes(Number(e.target.value))}
-          className="border border-slate-300 rounded px-2 py-1 text-xs w-16"
-        />
-        <span className="text-xs text-slate-500">min/wk</span>
-        <input
-          type="text"
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="Optional reason…"
-          className="border border-slate-300 rounded px-2 py-1 text-xs flex-1 min-w-32"
-        />
-        <button
-          onClick={() => onReview(request.id, "approve", reason, minutes)}
-          className="bg-green-600 text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-green-700"
-        >
-          Approve
-        </button>
-        <button
-          onClick={() => onReview(request.id, "reject", reason)}
-          className="bg-red-100 text-red-700 px-3 py-1 rounded-lg text-xs font-semibold hover:bg-red-200"
-        >
-          Reject
-        </button>
+    <div className="bg-white border border-light rounded-[5px] p-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-[10px] text-ink-52 uppercase tracking-wider font-feature-lig">{label}</div>
+          <div className="text-[20px] font-bold text-ink mt-1">{value}</div>
+          <div className="text-[10px] text-ink-52 mt-1">{description}</div>
+        </div>
+        <div className={`w-10 h-10 rounded-[5px] ${color} flex items-center justify-center`}>
+          <Icon className="w-5 h-5" />
+        </div>
       </div>
     </div>
   );
