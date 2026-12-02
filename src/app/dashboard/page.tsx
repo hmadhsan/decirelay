@@ -4,6 +4,7 @@ import { campaigns, meetings, restoreRequests, blockers, actions, auditLogs, use
 import { eq, and, desc, or } from "drizzle-orm";
 import DashboardClient from "./dashboard-client";
 import type { Meeting, RestoreRequest } from "@/db/schema";
+import DashboardPrototype from "./prototype/dashboard-prototype";
 
 interface Blocker {
   id: string;
@@ -41,9 +42,112 @@ interface ActivityLog {
   actorName?: string | null;
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ variant?: string }>;
+}) {
   const session = await requireServerSession();
   await ensureDb();
+  const { variant } = await searchParams;
+
+  // If a variant is requested, render the throwaway UI prototype instead.
+  if (variant) {
+    const activeCampaigns = await db
+      .select()
+      .from(campaigns)
+      .where(eq(campaigns.workspaceId, session.workspaceId));
+
+    const activeCampaign = activeCampaigns.find((c) => c.phase !== "completed") ?? null;
+
+    let allMeetings: Meeting[] = [];
+    let pendingRequests: RestoreRequest[] = [];
+
+    if (activeCampaign) {
+      allMeetings = await db
+        .select()
+        .from(meetings)
+        .where(eq(meetings.campaignId, activeCampaign.id));
+
+      pendingRequests = await db
+        .select()
+        .from(restoreRequests)
+        .where(
+          and(
+            eq(restoreRequests.workspaceId, session.workspaceId),
+            eq(restoreRequests.status, "pending")
+          )
+        );
+    }
+
+    const activeBlockers = await db
+      .select()
+      .from(blockers)
+      .where(
+        and(
+          eq(blockers.workspaceId, session.workspaceId),
+          or(eq(blockers.status, "open"), eq(blockers.status, "in_progress"))
+        )
+      )
+      .orderBy(desc(blockers.updatedAt))
+      .limit(5);
+
+    const resolvedBlockers = await db
+      .select()
+      .from(blockers)
+      .where(
+        and(
+          eq(blockers.workspaceId, session.workspaceId),
+          or(eq(blockers.status, "resolved"), eq(blockers.status, "closed"))
+        )
+      )
+      .orderBy(desc(blockers.resolvedAt))
+      .limit(5);
+
+    const actionsRequiringAttention = await db
+      .select()
+      .from(actions)
+      .where(
+        and(
+          eq(actions.workspaceId, session.workspaceId),
+          eq(actions.ownerId, session.sub),
+          or(eq(actions.status, "todo"), eq(actions.status, "in_progress"))
+        )
+      )
+      .orderBy(actions.deadline)
+      .limit(5);
+
+    const recentActivity = await db
+      .select({
+        id: auditLogs.id,
+        actorId: auditLogs.actorId,
+        entityType: auditLogs.entityType,
+        entityId: auditLogs.entityId,
+        action: auditLogs.action,
+        metadata: auditLogs.metadata,
+        createdAt: auditLogs.createdAt,
+        actorName: users.name,
+      })
+      .from(auditLogs)
+      .leftJoin(users, eq(auditLogs.actorId, users.id))
+      .where(eq(auditLogs.workspaceId, session.workspaceId))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(10);
+
+    return (
+      <DashboardPrototype
+        variant={variant}
+        session={{ workspaceId: session.workspaceId, role: session.role, sub: session.sub }}
+        campaign={activeCampaign}
+        meetings={allMeetings}
+        pendingRequests={pendingRequests}
+        activeBlockers={activeBlockers}
+        resolvedBlockers={resolvedBlockers}
+        actionsRequiringAttention={actionsRequiringAttention}
+        recentActivity={recentActivity}
+      />
+    );
+  }
 
   const activeCampaigns = await db
     .select()
@@ -72,7 +176,6 @@ export default async function DashboardPage() {
       );
   }
 
-  // Active blockers (open or in_progress)
   const activeBlockers = await db
     .select()
     .from(blockers)
@@ -85,7 +188,6 @@ export default async function DashboardPage() {
     .orderBy(desc(blockers.updatedAt))
     .limit(5);
 
-  // Recently resolved blockers
   const resolvedBlockers = await db
     .select()
     .from(blockers)
@@ -98,7 +200,6 @@ export default async function DashboardPage() {
     .orderBy(desc(blockers.resolvedAt))
     .limit(5);
 
-  // Actions requiring attention (not verified, assigned to current user, overdue or in_progress)
   const actionsRequiringAttention = await db
     .select()
     .from(actions)
@@ -106,16 +207,12 @@ export default async function DashboardPage() {
       and(
         eq(actions.workspaceId, session.workspaceId),
         eq(actions.ownerId, session.sub),
-        or(
-          eq(actions.status, "todo"),
-          eq(actions.status, "in_progress")
-        )
+        or(eq(actions.status, "todo"), eq(actions.status, "in_progress"))
       )
     )
     .orderBy(actions.deadline)
     .limit(5);
 
-  // Recent activity history (audit logs)
   const recentActivity = await db
     .select({
       id: auditLogs.id,
@@ -139,10 +236,10 @@ export default async function DashboardPage() {
       campaign={activeCampaign}
       meetings={allMeetings}
       pendingRequests={pendingRequests}
-      activeBlockers={activeBlockers as Blocker[]}
-      resolvedBlockers={resolvedBlockers as Blocker[]}
-      actionsRequiringAttention={actionsRequiringAttention as Action[]}
-      recentActivity={recentActivity as ActivityLog[]}
+      activeBlockers={activeBlockers}
+      resolvedBlockers={resolvedBlockers}
+      actionsRequiringAttention={actionsRequiringAttention}
+      recentActivity={recentActivity}
     />
   );
 }
